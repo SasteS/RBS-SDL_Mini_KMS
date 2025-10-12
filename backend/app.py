@@ -1,0 +1,112 @@
+# app.py
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+import base64
+
+from database import SessionLocal, KeyRecord  # your database module (SQLAlchemy)
+import crypto_service as crypto
+
+app = FastAPI(title="Mini KMS (AES + RSA encrypt/decrypt)")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5500"], # allow_origins=["*"],  # or ["http://127.0.0.1:5500"] if using Live Server
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ---------- request models ----------
+class CreateSymRequest(BaseModel):
+    name: str
+    bits: int = 256
+
+class CreateAsymRequest(BaseModel):
+    name: str
+    bits: int = 2048
+
+class EncryptRequest(BaseModel):
+    key_id: int
+    algorithm: str  # "AES-GCM-256" or "RSA-OAEP"
+    plaintext: str
+
+class DecryptRequest(BaseModel):
+    key_id: int
+    algorithm: str  # "AES-GCM-256" or "RSA-OAEP"
+    ciphertext_b64: str
+
+# ---------- DB dependency ----------
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+# ---------- endpoints ----------
+@app.post("/keys/symmetric")
+def create_symmetric(body: CreateSymRequest, db: Session = Depends(get_db)):
+    data = crypto.create_symmetric_key(body.bits)
+    rec = KeyRecord(name=body.name, kind="SYMMETRIC", algorithm=data["algorithm"], encrypted_secret=data["wrapped_b64"])
+    db.add(rec); db.commit(); db.refresh(rec)
+    return {"id": rec.id, "name": rec.name, "algorithm": rec.algorithm}
+
+@app.post("/keys/asymmetric")
+def create_asymmetric(body: CreateAsymRequest, db: Session = Depends(get_db)):
+    data = crypto.create_asymmetric_key(body.bits)
+    rec = KeyRecord(name=body.name, kind="ASYMMETRIC", algorithm=data["algorithm"], encrypted_secret=data["private_wrapped_b64"], public_key=data["public_b64"])
+    db.add(rec); db.commit(); db.refresh(rec)
+    return {"id": rec.id, "name": rec.name, "algorithm": rec.algorithm}
+
+@app.get("/keys")
+def list_keys(db: Session = Depends(get_db)):
+    rows = db.query(KeyRecord).all()
+    return [{"id": r.id, "name": r.name, "kind": r.kind, "algorithm": r.algorithm, "has_public": bool(r.public_key)} for r in rows]
+
+@app.post("/encrypt")
+def encrypt(req: EncryptRequest, db: Session = Depends(get_db)):
+    rec = db.query(KeyRecord).filter(KeyRecord.id == req.key_id).first()
+    if not rec:
+        raise HTTPException(404, "Key not found")
+    algo = req.algorithm.upper()
+    if algo == "AES-GCM-256":
+        if rec.kind != "SYMMETRIC":
+            raise HTTPException(400, "Key is not symmetric")
+        # unwrap raw symmetric key
+        raw = crypto.unwrap_symmetric_from_record(rec.encrypted_secret)
+        ct_b64 = crypto.encrypt_with_aes_raw(raw, req.plaintext)
+        return {"ciphertext_b64": ct_b64, "algorithm": "AES-GCM-256"}
+    elif algo == "RSA-OAEP":
+        if rec.kind != "ASYMMETRIC":
+            raise HTTPException(400, "Key is not asymmetric")
+        if not rec.public_key:
+            raise HTTPException(400, "No public key present for record")
+        pub_der = base64.b64decode(rec.public_key)
+        ct_b64 = crypto.encrypt_with_rsa_public_der(pub_der, req.plaintext)
+        return {"ciphertext_b64": ct_b64, "algorithm": "RSA-OAEP"}
+    else:
+        raise HTTPException(400, "Unsupported algorithm")
+
+@app.post("/decrypt")
+def decrypt(req: DecryptRequest, db: Session = Depends(get_db)):
+    rec = db.query(KeyRecord).filter(KeyRecord.id == req.key_id).first()
+    if not rec:
+        raise HTTPException(404, "Key not found")
+    algo = req.algorithm.upper()
+    if algo == "AES-GCM-256":
+        if rec.kind != "SYMMETRIC":
+            raise HTTPException(400, "Key is not symmetric")
+        raw = crypto.unwrap_symmetric_from_record(rec.encrypted_secret)
+        plaintext = crypto.decrypt_with_aes_raw(raw, req.ciphertext_b64)
+        return {"plaintext": plaintext, "algorithm": "AES-GCM-256"}
+    elif algo == "RSA-OAEP":
+        if rec.kind != "ASYMMETRIC":
+            raise HTTPException(400, "Key is not asymmetric")
+        # unwrap private key and use it to decrypt
+        priv_der = crypto.unwrap_private_der_from_record(rec.encrypted_secret)
+        plaintext = crypto.decrypt_with_rsa_private_der(priv_der, req.ciphertext_b64)
+        return {"plaintext": plaintext, "algorithm": "RSA-OAEP"}
+    else:
+        raise HTTPException(400, "Unsupported algorithm")

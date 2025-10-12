@@ -1,0 +1,22 @@
+# database.py
+from sqlalchemy import create_engine, Column, Integer, String, Text, DateTime
+from sqlalchemy.orm import sessionmaker, declarative_base
+from datetime import datetime
+
+DATABASE_URL = "sqlite:///./data/keys.db"
+
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+class KeyRecord(Base):
+    __tablename__ = "keys"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, index=True)
+    kind = Column(String)           # "SYMMETRIC" or "ASYMMETRIC"
+    algorithm = Column(String)
+    encrypted_secret = Column(Text)
+    public_key = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+Base.metadata.create_all(bind=engine)
