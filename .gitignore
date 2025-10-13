@@ -25,6 +25,7 @@ data/*.json
 *.db
 *.sqlite3
 data/*.db
+backend/data/keys.db
 
 # ---- Logs / Debug ----
 *.log

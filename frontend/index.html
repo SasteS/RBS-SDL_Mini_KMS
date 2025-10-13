@@ -20,11 +20,27 @@
     }
     textarea { height: 80px; }
     hr { margin: 30px 0; }
+    .role {
+      background: #f0f0f0;
+      padding: 10px;
+      border-radius: 6px;
+      margin-bottom: 20px;
+    }
   </style>
 </head>
 <body>
 
 <h1>Mini KMS</h1>
+
+<!-- =================== ROLE SELECTOR =================== -->
+<section class="role">
+  <h3>Current Role</h3>
+  <select id="userRole" onchange="updateRoleDisplay()">
+    <option value="admin">Admin</option>
+    <option value="user">User</option>
+  </select>
+  <p id="roleStatus">Active role: <strong>admin</strong></p>
+</section>
 
 <!-- =================== CREATE KEY =================== -->
 <section>
@@ -77,8 +93,35 @@
   <textarea id="decryptedText" placeholder="Decrypted text" readonly></textarea>
 </section>
 
+<hr>
+
+<!-- =================== ACTIVITY LOGS =================== -->
+<section>
+  <h2>Activity Logs</h2>
+  <button onclick="getLogs()">Refresh Logs</button>
+  <ul id="logsList"></ul>
+</section>
+
 <script>
   const API_URL = "http://127.0.0.1:8000";
+
+  // ---------- Role Helpers ----------
+  function getRole() {
+    return document.getElementById("userRole")?.value || "user";
+  }
+
+  function updateRoleDisplay() {
+    const current = getRole();
+    document.getElementById("roleStatus").innerHTML = `Active role: <strong>${current}</strong>`;
+  }
+
+  // Utility for headers with current role
+  function getHeaders() {
+    return {
+      "Content-Type": "application/json",
+      "X-Role": getRole()
+    };
+  }
 
   // ---------- Create Key ----------
   async function createKey() {
@@ -93,7 +136,7 @@
 
     const res = await fetch(API_URL + endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getHeaders(),
       body: JSON.stringify(body)
     });
 
@@ -101,13 +144,14 @@
       alert("Key created successfully!");
       getKeys();
     } else {
-      alert("Error creating key.");
+      const err = await res.text();
+      alert("Error creating key: " + err);
     }
   }
 
   // ---------- Get Keys ----------
   async function getKeys() {
-    const res = await fetch(`${API_URL}/keys`);
+    const res = await fetch(`${API_URL}/keys`, { headers: getHeaders() });
     const keys = await res.json();
 
     const list = document.getElementById("keysList");
@@ -141,7 +185,8 @@
     if (!keyId) return alert("Select a key to rotate.");
 
     const res = await fetch(`${API_URL}/keys/${keyId}/rotate`, {
-      method: "POST"
+      method: "POST",
+      headers: getHeaders()
     });
 
     if (res.ok) {
@@ -149,7 +194,8 @@
       alert(`Key rotated successfully! New version: ${data.new_version}`);
       getKeys();
     } else {
-      alert("Error rotating key.");
+      const err = await res.text();
+      alert("Error rotating key: " + err);
     }
   }
 
@@ -159,13 +205,13 @@
     const plaintext = document.getElementById("plaintext").value;
     if (!keyId || !plaintext) return alert("Select a key and enter text.");
 
-    const keyDataRes = await fetch(`${API_URL}/keys`);
+    const keyDataRes = await fetch(`${API_URL}/keys`, { headers: getHeaders() });
     const allKeys = await keyDataRes.json();
     const key = allKeys.find(k => k.id == keyId);
 
     const res = await fetch(`${API_URL}/encrypt`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getHeaders(),
       body: JSON.stringify({
         key_id: Number(keyId),
         algorithm: key.algorithm.includes("AES") ? "AES-GCM-256" : "RSA-OAEP",
@@ -183,13 +229,13 @@
     const ciphertext = document.getElementById("ciphertextInput").value;
     if (!keyId || !ciphertext) return alert("Select a key and enter ciphertext.");
 
-    const keyDataRes = await fetch(`${API_URL}/keys`);
+    const keyDataRes = await fetch(`${API_URL}/keys`, { headers: getHeaders() });
     const allKeys = await keyDataRes.json();
     const key = allKeys.find(k => k.id == keyId);
 
     const res = await fetch(`${API_URL}/decrypt`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getHeaders(),
       body: JSON.stringify({
         key_id: Number(keyId),
         algorithm: key.algorithm.includes("AES") ? "AES-GCM-256" : "RSA-OAEP",
@@ -201,7 +247,34 @@
     document.getElementById("decryptedText").value = data.plaintext || "Error decrypting.";
   }
 
+  // ---------- Get Logs ----------
+  async function getLogs() {
+    const res = await fetch(`${API_URL}/logs`, { headers: getHeaders() });
+    if (!res.ok) {
+      alert("Error fetching logs.");
+      return;
+    }
+    const logs = await res.json();
+
+    const list = document.getElementById("logsList");
+    list.innerHTML = "";
+
+    if (logs.length === 0) {
+      const li = document.createElement("li");
+      li.textContent = "No logs recorded yet.";
+      list.appendChild(li);
+      return;
+    }
+
+    logs.forEach(l => {
+      const li = document.createElement("li");
+      li.textContent = `[${l.timestamp}] ${l.role || "unknown"} - ${l.action}: ${l.details}`;
+      list.appendChild(li);
+    });
+  }
+
   getKeys();
+  getLogs();
 </script>
 
 </body>

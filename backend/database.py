@@ -1,5 +1,5 @@
 # database.py
-from sqlalchemy import create_engine, Column, Integer, String, Text, DateTime, Boolean
+from sqlalchemy import create_engine, Column, Integer, String, Text, DateTime, Boolean, ForeignKey
 from sqlalchemy.orm import sessionmaker, declarative_base
 from datetime import datetime
 
@@ -20,5 +20,14 @@ class KeyRecord(Base):
     version = Column(Integer, default=1)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    key_id = Column(Integer, ForeignKey("keys.id"), nullable=True)
+    action = Column(String, nullable=False)        # e.g. CREATE, ROTATE, ENCRYPT, DECRYPT
+    timestamp = Column(DateTime, default=datetime.utcnow)
+    details = Column(String, nullable=True)
 
 Base.metadata.create_all(bind=engine)
