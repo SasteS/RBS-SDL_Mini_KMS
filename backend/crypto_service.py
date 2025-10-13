@@ -6,14 +6,22 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import serialization, hashes
 from fastapi import HTTPException
 
-# MASTER_KEY should be provided by environment variable or default for testing
-MASTER_KEY_B64 = os.environ.get("MASTER_KEY_B64")
+# # MASTER_KEY should be provided by environment variable or default for testing
+# MASTER_KEY_B64 = os.environ.get("MASTER_KEY_B64")
+# if not MASTER_KEY_B64:
+#     # WARNING: for real deployments generate your own 32-byte key and set env var
+#     MASTER_KEY_B64 = base64.b64encode(os.urandom(32)).decode()
+# MASTER_KEY = base64.b64decode(MASTER_KEY_B64)
+# if len(MASTER_KEY) != 32:
+#     raise RuntimeError("MASTER_KEY must be 32 bytes after base64 decoding")
+from dotenv import load_dotenv
+load_dotenv()
+
+MASTER_KEY_B64 = os.getenv("MASTER_KEY_B64")
 if not MASTER_KEY_B64:
-    # WARNING: for real deployments generate your own 32-byte key and set env var
-    MASTER_KEY_B64 = base64.b64encode(os.urandom(32)).decode()
+    raise RuntimeError("MASTER_KEY_B64 not set. Please define it in .env")
 MASTER_KEY = base64.b64decode(MASTER_KEY_B64)
-if len(MASTER_KEY) != 32:
-    raise RuntimeError("MASTER_KEY must be 32 bytes after base64 decoding")
+
 
 # ------------------- Master-key AES-GCM wrap/unwrap -------------------
 def aesgcm_encrypt(master_key: bytes, plaintext: bytes) -> str:

@@ -63,7 +63,18 @@ def create_asymmetric(body: CreateAsymRequest, db: Session = Depends(get_db)):
 @app.get("/keys")
 def list_keys(db: Session = Depends(get_db)):
     rows = db.query(KeyRecord).all()
-    return [{"id": r.id, "name": r.name, "kind": r.kind, "algorithm": r.algorithm, "has_public": bool(r.public_key)} for r in rows]
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "kind": r.kind,
+            "algorithm": r.algorithm,
+            "version": r.version,
+            "is_active": r.is_active,
+            "has_public": bool(r.public_key)
+        }
+        for r in rows
+    ]
 
 @app.post("/encrypt")
 def encrypt(req: EncryptRequest, db: Session = Depends(get_db)):
@@ -73,9 +84,12 @@ def encrypt(req: EncryptRequest, db: Session = Depends(get_db)):
     algo = req.algorithm.upper()
     if algo == "AES-GCM-256":
         if rec.kind != "SYMMETRIC":
+            print("Key is not symmetric")
             raise HTTPException(400, "Key is not symmetric")
         # unwrap raw symmetric key
+        print(rec.encrypted_secret)
         raw = crypto.unwrap_symmetric_from_record(rec.encrypted_secret)
+        print(raw)
         ct_b64 = crypto.encrypt_with_aes_raw(raw, req.plaintext)
         return {"ciphertext_b64": ct_b64, "algorithm": "AES-GCM-256"}
     elif algo == "RSA-OAEP":
@@ -110,3 +124,38 @@ def decrypt(req: DecryptRequest, db: Session = Depends(get_db)):
         return {"plaintext": plaintext, "algorithm": "RSA-OAEP"}
     else:
         raise HTTPException(400, "Unsupported algorithm")
+
+@app.post("/keys/{key_id}/rotate")
+def rotate_key(key_id: int, db: Session = Depends(get_db)):
+    old_key = db.query(KeyRecord).filter(KeyRecord.id == key_id, KeyRecord.is_active == True).first()
+    if not old_key:
+        raise HTTPException(404, "Active key not found")
+
+    if old_key.kind == "SYMMETRIC":
+        new_data = crypto.create_symmetric_key(256)
+        new_record = KeyRecord(
+            name=old_key.name,
+            kind="SYMMETRIC",
+            algorithm=new_data["algorithm"],
+            encrypted_secret=new_data["wrapped_b64"],
+            version=old_key.version + 1,
+            is_active=True
+        )
+    else:
+        new_data = crypto.create_asymmetric_key(2048)
+        new_record = KeyRecord(
+            name=old_key.name,
+            kind="ASYMMETRIC",
+            algorithm=new_data["algorithm"],
+            encrypted_secret=new_data["private_wrapped_b64"],
+            public_key=new_data["public_b64"],
+            version=old_key.version + 1,
+            is_active=True
+        )
+
+    # deactivate old one
+    old_key.is_active = False
+    db.add(new_record)
+    db.commit()
+    db.refresh(new_record)
+    return {"message": "Key rotated successfully", "new_version": new_record.version}

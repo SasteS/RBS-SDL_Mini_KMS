@@ -1,0 +1,56 @@
+# ============================================
+# Python / FastAPI project .gitignore
+# ============================================
+
+# ---- Python build / cache ----
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.py.class
+
+# ---- Virtual environment ----
+venv/
+env/
+ENV/
+.venv/
+.env/
+
+# ---- Environment / Secrets ----
+*.env
+data/master.key
+data/*.json
+
+# ---- SQLite Database ----
+*.db
+*.sqlite3
+data/*.db
+
+# ---- Logs / Debug ----
+*.log
+logs/
+*.tmp
+*.bak
+
+# ---- IDE / Editor junk ----
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---- Node / Frontend (if you add JS tooling later) ----
+node_modules/
+dist/
+build/
+package-lock.json
+yarn.lock
+
+# ---- OS / Misc ----
+*.swp
+*.swo
+*.orig
+
+# makes them as binary so they cant be read by anyone
+*.key binary
+*.env text eol=lf

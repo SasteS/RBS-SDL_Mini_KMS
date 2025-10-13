@@ -5,163 +5,203 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mini KMS Frontend</title>
   <style>
-    body { font-family: Arial, sans-serif; margin: 40px; max-width: 700px; }
-    h1, h2 { text-align: center; }
+    body {
+      font-family: Arial, sans-serif;
+      margin: 40px;
+      max-width: 700px;
+    }
+    h1 { text-align: center; }
     input, button, select, textarea {
       display: block;
       width: 100%;
-      margin: 10px 0;
+      margin: 8px 0;
       padding: 8px;
       box-sizing: border-box;
     }
     textarea { height: 80px; }
+    hr { margin: 30px 0; }
   </style>
 </head>
 <body>
 
 <h1>Mini KMS</h1>
 
+<!-- =================== CREATE KEY =================== -->
 <section>
   <h2>Create Key</h2>
   <input type="text" id="keyName" placeholder="Key name">
-  <select id="keyType">
-    <option value="symmetric">Symmetric (AES)</option>
-    <option value="asymmetric">Asymmetric (RSA)</option>
+  <select id="keyAlgorithm">
+    <option value="AES">AES</option>
+    <option value="RSA">RSA</option>
   </select>
   <button onclick="createKey()">Create Key</button>
 </section>
 
+<hr>
+
+<!-- =================== LIST KEYS =================== -->
 <section>
   <h2>Stored Keys</h2>
   <button onclick="getKeys()">Refresh Keys</button>
   <ul id="keysList"></ul>
 </section>
 
+<hr>
+
+<!-- =================== ROTATE KEY =================== -->
+<section>
+  <h2>Rotate Key</h2>
+  <select id="rotateKey"></select>
+  <button onclick="rotateKey()">Rotate</button>
+</section>
+
+<hr>
+
+<!-- =================== ENCRYPT =================== -->
 <section>
   <h2>Encrypt Message</h2>
   <select id="encryptKey"></select>
-  <select id="encryptAlgo">
-    <option value="AES-GCM-256">AES-GCM-256</option>
-    <option value="RSA-OAEP">RSA-OAEP</option>
-  </select>
   <textarea id="plaintext" placeholder="Message to encrypt"></textarea>
   <button onclick="encryptMessage()">Encrypt</button>
   <textarea id="ciphertext" placeholder="Encrypted text" readonly></textarea>
 </section>
 
+<hr>
+
+<!-- =================== DECRYPT =================== -->
 <section>
   <h2>Decrypt Message</h2>
   <select id="decryptKey"></select>
-  <select id="decryptAlgo">
-    <option value="AES-GCM-256">AES-GCM-256</option>
-    <option value="RSA-OAEP">RSA-OAEP</option>
-  </select>
   <textarea id="ciphertextInput" placeholder="Ciphertext to decrypt"></textarea>
   <button onclick="decryptMessage()">Decrypt</button>
   <textarea id="decryptedText" placeholder="Decrypted text" readonly></textarea>
 </section>
 
 <script>
-const API_URL = "http://127.0.0.1:8000";
+  const API_URL = "http://127.0.0.1:8000";
 
-// -------- Create Key --------
-async function createKey() {
-  const name = document.getElementById("keyName").value || "unnamed";
-  const type = document.getElementById("keyType").value;
+  // ---------- Create Key ----------
+  async function createKey() {
+    const name = document.getElementById("keyName").value.trim();
+    const algorithm = document.getElementById("keyAlgorithm").value;
+    if (!name) return alert("Please enter a key name.");
 
-  let endpoint, body;
-  if (type === "symmetric") {
-    endpoint = "/keys/symmetric";
-    body = { name, bits: 256 };
-  } else {
-    endpoint = "/keys/asymmetric";
-    body = { name, bits: 2048 };
+    const endpoint = algorithm === "AES" ? "/keys/symmetric" : "/keys/asymmetric";
+    const body = algorithm === "AES"
+      ? { name, bits: 256 }
+      : { name, bits: 2048 };
+
+    const res = await fetch(API_URL + endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+
+    if (res.ok) {
+      alert("Key created successfully!");
+      getKeys();
+    } else {
+      alert("Error creating key.");
+    }
   }
 
-  const res = await fetch(API_URL + endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  // ---------- Get Keys ----------
+  async function getKeys() {
+    const res = await fetch(`${API_URL}/keys`);
+    const keys = await res.json();
 
-  const data = await res.json();
-  if (res.ok) {
-    alert(`Created ${type} key: ${data.name}`);
-    getKeys();
-  } else {
-    alert("Error: " + JSON.stringify(data));
+    const list = document.getElementById("keysList");
+    const rotateSelect = document.getElementById("rotateKey");
+    const encSel = document.getElementById("encryptKey");
+    const decSel = document.getElementById("decryptKey");
+
+    list.innerHTML = "";
+    rotateSelect.innerHTML = "";
+    encSel.innerHTML = "";
+    decSel.innerHTML = "";
+
+    keys.forEach(k => {
+      const li = document.createElement("li");
+      li.textContent = `#${k.id} - ${k.name} (${k.kind}, ${k.algorithm}, version: ${k.version ?? 1})`;
+      list.appendChild(li);
+
+      const opt1 = new Option(`${k.name} (v${k.version ?? 1})`, k.id);
+      const opt2 = new Option(`${k.name} (v${k.version ?? 1})`, k.id);
+      const opt3 = new Option(`${k.name} (v${k.version ?? 1})`, k.id);
+
+      rotateSelect.appendChild(opt1.cloneNode(true));
+      encSel.appendChild(opt2);
+      decSel.appendChild(opt3);
+    });
   }
-}
 
-// -------- List Keys --------
-async function getKeys() {
-  const res = await fetch(API_URL + "/keys");
-  const keys = await res.json();
+  // ---------- Rotate Key ----------
+  async function rotateKey() {
+    const keyId = document.getElementById("rotateKey").value;
+    if (!keyId) return alert("Select a key to rotate.");
 
-  const list = document.getElementById("keysList");
-  list.innerHTML = "";
-  const encryptSelect = document.getElementById("encryptKey");
-  const decryptSelect = document.getElementById("decryptKey");
-  encryptSelect.innerHTML = "";
-  decryptSelect.innerHTML = "";
+    const res = await fetch(`${API_URL}/keys/${keyId}/rotate`, {
+      method: "POST"
+    });
 
-  keys.forEach(k => {
-    const li = document.createElement("li");
-    li.textContent = `[${k.id}] ${k.name} — ${k.algorithm}`;
-    list.appendChild(li);
-
-    const opt1 = document.createElement("option");
-    opt1.value = k.id;
-    opt1.textContent = `[${k.id}] ${k.name}`;
-    encryptSelect.appendChild(opt1);
-
-    const opt2 = document.createElement("option");
-    opt2.value = k.id;
-    opt2.textContent = `[${k.id}] ${k.name}`;
-    decryptSelect.appendChild(opt2);
-  });
-}
-
-// -------- Encrypt --------
-async function encryptMessage() {
-  const key_id = Number(document.getElementById("encryptKey").value);
-  const algorithm = document.getElementById("encryptAlgo").value;
-  const plaintext = document.getElementById("plaintext").value;
-
-  const res = await fetch(API_URL + "/encrypt", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key_id, algorithm, plaintext })
-  });
-  const data = await res.json();
-  if (res.ok) {
-    document.getElementById("ciphertext").value = data.ciphertext_b64;
-  } else {
-    document.getElementById("ciphertext").value = "Error: " + JSON.stringify(data);
+    if (res.ok) {
+      const data = await res.json();
+      alert(`Key rotated successfully! New version: ${data.new_version}`);
+      getKeys();
+    } else {
+      alert("Error rotating key.");
+    }
   }
-}
 
-// -------- Decrypt --------
-async function decryptMessage() {
-  const key_id = Number(document.getElementById("decryptKey").value);
-  const algorithm = document.getElementById("decryptAlgo").value;
-  const ciphertext_b64 = document.getElementById("ciphertextInput").value;
+  // ---------- Encrypt ----------
+  async function encryptMessage() {
+    const keyId = document.getElementById("encryptKey").value;
+    const plaintext = document.getElementById("plaintext").value;
+    if (!keyId || !plaintext) return alert("Select a key and enter text.");
 
-  const res = await fetch(API_URL + "/decrypt", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key_id, algorithm, ciphertext_b64 })
-  });
-  const data = await res.json();
-  if (res.ok) {
-    document.getElementById("decryptedText").value = data.plaintext;
-  } else {
-    document.getElementById("decryptedText").value = "Error: " + JSON.stringify(data);
+    const keyDataRes = await fetch(`${API_URL}/keys`);
+    const allKeys = await keyDataRes.json();
+    const key = allKeys.find(k => k.id == keyId);
+
+    const res = await fetch(`${API_URL}/encrypt`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        key_id: Number(keyId),
+        algorithm: key.algorithm.includes("AES") ? "AES-GCM-256" : "RSA-OAEP",
+        plaintext
+      })
+    });
+
+    const data = await res.json();
+    document.getElementById("ciphertext").value = data.ciphertext_b64 || "Error";
   }
-}
 
-// Load keys when page loads
-getKeys();
+  // ---------- Decrypt ----------
+  async function decryptMessage() {
+    const keyId = document.getElementById("decryptKey").value;
+    const ciphertext = document.getElementById("ciphertextInput").value;
+    if (!keyId || !ciphertext) return alert("Select a key and enter ciphertext.");
+
+    const keyDataRes = await fetch(`${API_URL}/keys`);
+    const allKeys = await keyDataRes.json();
+    const key = allKeys.find(k => k.id == keyId);
+
+    const res = await fetch(`${API_URL}/decrypt`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        key_id: Number(keyId),
+        algorithm: key.algorithm.includes("AES") ? "AES-GCM-256" : "RSA-OAEP",
+        ciphertext_b64: ciphertext
+      })
+    });
+
+    const data = await res.json();
+    document.getElementById("decryptedText").value = data.plaintext || "Error decrypting.";
+  }
+
+  getKeys();
 </script>
 
 </body>
